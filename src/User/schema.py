@@ -11,6 +11,7 @@ class UserResponseSchema(BaseModel):
     email: str
     id:int
     role: str
+    msg: str
     
    
 
