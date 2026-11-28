@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends,status,Request,Response
 from sqlalchemy.orm import Session
 from src.User.db import get_db
-from src.User.schema import UserSchema , UserResponseSchema,LoginSchema
+from src.User.schema import UserSchema , UserResponseSchema,LoginSchema,AuthResponseSchema
 from src.User import controller
 from src.User.utils import is_authenticated
 from src.User.model import TaskModel
@@ -22,7 +22,7 @@ def login(body: LoginSchema, db: Session = Depends(get_db)):
 @user_routes.get(
     "/is_auth",
     status_code=status.HTTP_200_OK,
-    response_model=UserResponseSchema
+    response_model=AuthResponseSchema
 )
 def is_auth(user=Depends(is_authenticated)):
     return user
