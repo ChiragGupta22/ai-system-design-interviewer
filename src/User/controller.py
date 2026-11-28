@@ -47,7 +47,7 @@ def register(body: UserSchema, db: Session):
         "id": new_user.id,
         "name": new_user.name,
         "email": new_user.email,
-        
+        "role": new_user.role
         
     }
 
