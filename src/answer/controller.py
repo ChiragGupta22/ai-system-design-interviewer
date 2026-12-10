@@ -1,11 +1,12 @@
 
+import json
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from src.question.embending_models import ExpectedAnswerEmbedding
 from src.question.models import Question
 from src.answer.model import Answer
 from src.interview.models import Interview
+from src.User.settings import groq_client, GROQ_MODEL
 
 
 def create_answer(body, db: Session, user):
@@ -55,7 +56,7 @@ def create_answer(body, db: Session, user):
                 detail="You have already answered this question"
             )
 
-        # Get expected answer
+        # Get expected answer (backend only)
         expected_answer = question.expected_answer
 
         if not expected_answer or not expected_answer.strip():
@@ -72,87 +73,83 @@ def create_answer(body, db: Session, user):
                 detail="Candidate answer cannot be empty"
             )
 
-        # Generate candidate embedding
-        from src.evaluation.hf_client import generate_embedding
+        # Evaluate using Groq
+        evaluation_response = groq_client.chat.completions.create(
+            model=GROQ_MODEL,
+            messages=[
+                {
+                    "role": "system",
+                    "content": """
+You are an expert system design interviewer.
 
-        candidate_embedding = generate_embedding(candidate_answer)
+Evaluate the candidate's answer based on technical
+correctness and understanding, NOT exact wording.
 
-        # Check expected embedding exists
-        expected_embedding = (
-            db.query(ExpectedAnswerEmbedding)
-            .filter(
-                ExpectedAnswerEmbedding.question_id == question.id
-            )
-            .first()
+Consider:
+1. Technical correctness
+2. Understanding of system design concepts
+3. Architecture and component choices
+4. Scalability and performance
+5. Reliability and fault tolerance
+6. Trade-offs and reasoning
+
+Important rules:
+- Accept correct explanations written in different words.
+- Give partial marks for partially correct answers.
+- Do not give marks just because keywords are present.
+- Do not assume concepts the candidate did not explain.
+- Give low marks for irrelevant or incorrect answers.
+- Compare the candidate's understanding with the reference answer.
+- Do not reveal or reproduce the reference answer.
+
+Return valid JSON only, using this structure:
+
+{
+    "marks": 0,
+    "covered_concepts": [],
+    "missing_concepts": [],
+    "feedback": ""
+}
+
+Marks must be between 0 and 10.
+"""
+                },
+                {
+                    "role": "user",
+                    "content": json.dumps({
+                        "question": question.question,
+                        "expected_answer": expected_answer,
+                        "candidate_answer": candidate_answer
+                    })
+                }
+            ],
+            temperature=0.2,
+            response_format={"type": "json_object"}
         )
 
-        if not expected_embedding:
-            raise HTTPException(
-                status_code=404,
-                detail="Expected answer embedding not found"
-            )
-
-        # Calculate cosine similarity using pgvector
-        distance = (
-            db.query(
-                ExpectedAnswerEmbedding.embedding.cosine_distance(
-                    candidate_embedding
-                )
-            )
-            .filter(
-                ExpectedAnswerEmbedding.question_id == question.id
-            )
-            .scalar()
+        # Parse Groq response
+        result = json.loads(
+            evaluation_response.choices[0].message.content
         )
 
-        if distance is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Expected answer embedding not found"
-            )
+        marks = float(result["marks"])
 
-        similarity = 1 - float(distance)
-        similarity = max(0.0, min(1.0, similarity))
-
-        # Bi-Encoder evaluation
-        bi_result = {
-            "similarity_score": round(similarity, 4),
-            "marks": round(similarity * 10, 2),
-            "max_marks": 10
-        }
-
-        # Selective Cross-Encoder evaluation
-        if similarity >= 0.85:
-            cross_result = None
-            final_marks = bi_result["marks"]
-
-        else:
-            from src.evaluation.hf_client import evaluate_with_cross_encoder
-
-            cross_result = evaluate_with_cross_encoder(
-                candidate_answer,
-                expected_answer
-            )
-
-            final_marks = round(
-                (bi_result["marks"] + cross_result["marks"]) / 2,
-                2
-            )
+        if not 0 <= marks <= 10:
+            raise ValueError("Invalid marks returned by evaluator")
 
         # Save candidate answer
         answer = Answer(
             question_id=question.id,
             user_id=user.id,
             answer_text=candidate_answer,
-            marks=final_marks
+            marks=round(marks, 2)
         )
 
         db.add(answer)
         db.commit()
         db.refresh(answer)
 
-        
-        response = {
+        return {
             "message": "Answer saved and evaluated successfully",
             "answer": {
                 "id": answer.id,
@@ -161,16 +158,9 @@ def create_answer(body, db: Session, user):
                 "answer_text": answer.answer_text
             },
             "evaluation": {
-                "bi_encoder": bi_result,
                 "final_marks": answer.marks
             }
         }
-
-        if cross_result is not None:
-            response["evaluation"]["cross_encoder"] = cross_result
-
-        return response
-        
 
     except HTTPException:
         db.rollback()
@@ -179,7 +169,8 @@ def create_answer(body, db: Session, user):
     except Exception as e:
         db.rollback()
         print("ANSWER ERROR:", repr(e))
+
         raise HTTPException(
             status_code=500,
-            detail=str(e)
+            detail="Answer evaluation failed"
         )

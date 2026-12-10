@@ -1,12 +1,26 @@
-
-from sqlalchemy import Column, Integer, ForeignKey
-from pgvector.sqlalchemy import Vector
-
+from sqlalchemy import Column, Integer, Text, ForeignKey
 from src.User.db import Base
 
 
-class ExpectedAnswerEmbedding(Base):
-    __tablename__ = "expected_answer_embeddings"
+class Question(Base):
+    __tablename__ = "questions"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    interview_id = Column(
+        Integer,
+        ForeignKey("interviews.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True
+    )
+
+    question_text = Column(Text, nullable=False)
+
+    expected_answer = Column(Text, nullable=False)
+
+
+class ExpectedConcept(Base):
+    __tablename__ = "expected_concepts"
 
     id = Column(Integer, primary_key=True, index=True)
 
@@ -14,8 +28,7 @@ class ExpectedAnswerEmbedding(Base):
         Integer,
         ForeignKey("questions.id", ondelete="CASCADE"),
         nullable=False,
-        unique=True,
         index=True
     )
 
-    embedding = Column(Vector(384), nullable=False)
+    concept = Column(Text, nullable=False)

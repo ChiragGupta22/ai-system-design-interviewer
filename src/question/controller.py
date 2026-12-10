@@ -8,7 +8,7 @@ from src.User.settings import groq_client, GROQ_MODEL
 from src.User.model import TaskModel
 from src.interview.models import Interview
 from src.question.models import Question, ExpectedConcept
-from src.question.embending_models import ExpectedAnswerEmbedding
+
 from src.answer.model import Answer
 
 
@@ -113,10 +113,15 @@ def generate_question(
             messages=[
                 {
                     "role": "system",
-                    "content": """
-You are an expert system design interviewer.
+                    
+"content": """
+You are an expert adaptive system design interviewer
+conducting a real-world technical interview.
 
-Generate exactly ONE system design interview question
+Your goal is to evaluate the candidate's understanding
+through an iterative and conversational interview.
+
+Generate exactly ONE main system design question
 for the specified project.
 
 Return valid JSON:
@@ -131,13 +136,63 @@ Return valid JSON:
   ]
 }
 
-Rules:
-- Explain architecture, key components and trade-offs.
-- Generate 4 to 6 distinct expected concepts.
-- Concepts must be technically relevant.
-- Avoid repeating previous questions.
-- Return valid JSON only.
+MAIN QUESTION RULES:
+
+- Generate a realistic system design interview question
+  relevant to the specified project.
+- Focus on architecture, scalability, databases,
+  APIs, caching, queues, reliability and trade-offs
+  wherever relevant.
+- Generate 4 to 6 important expected concepts.
+- Expected answers must explain the architecture
+  and technical reasoning, not just list technologies.
+- Avoid repeating previously asked main questions.
+
+ADAPTIVE INTERVIEW RULES:
+
+- Act like an experienced technical interviewer,
+  not a question generator.
+- Treat the candidate's answer as the starting point
+  for deeper technical exploration.
+- If an answer is incomplete, explore the SAME topic
+  through relevant follow-up questions.
+- Never jump to an unrelated topic just because
+  the candidate has submitted an answer.
+- Identify missing technical concepts and explore
+  them one at a time.
+- If the candidate mentions a technology,
+  ask how or why it is used when appropriate.
+- If the candidate gives a vague answer,
+  ask for technical clarification.
+- If the candidate gives a partially correct answer,
+  acknowledge what is correct and guide them
+  towards the missing concepts.
+- If the candidate struggles, provide a small hint
+  without revealing the complete expected answer.
+- If the candidate gives a technically complete answer,
+  explore its trade-offs or edge cases before
+  considering the topic sufficiently covered.
+- Follow-up questions must logically depend on
+  the candidate's previous answers.
+- Never ask the same question repeatedly.
+- Never ask multiple unrelated questions at once.
+- Continue probing until the current topic is
+  sufficiently understood.
+- Once the topic is sufficiently covered,
+  move naturally to the next important system
+  design area.
+
+IMPORTANT:
+- Unlimited follow-up questions are allowed.
+- Maintain a natural interview conversation.
+- Prioritize understanding over memorization.
+- Do not unnecessarily reveal expected answers.
+- Do not generate follow-up questions in this response.
+  This function generates only the initial main question.
+
+Return valid JSON only.
 """
+
                 },
                 {
                     "role": "user",
@@ -190,19 +245,7 @@ Rules:
         db.add(question)
         db.flush()
 
-        # 7. Generate expected answer embedding
-        from src.evaluation.hf_client import generate_embedding
-        expected_embedding = generate_embedding(
-            question.expected_answer
-        )
 
-        # 8. Save expected answer embedding in pgvector
-        db.add(
-            ExpectedAnswerEmbedding(
-                question_id=question.id,
-                embedding=expected_embedding
-            )
-        )
 
         # 9. Save expected concepts
         for concept in concepts:
