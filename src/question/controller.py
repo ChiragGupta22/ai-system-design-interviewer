@@ -138,57 +138,44 @@ Return valid JSON:
 
 MAIN QUESTION RULES:
 
-- Generate a realistic system design interview question
-  relevant to the specified project.
-- Focus on architecture, scalability, databases,
-  APIs, caching, queues, reliability and trade-offs
-  wherever relevant.
-- Generate 4 to 6 important expected concepts.
-- Expected answers must explain the architecture
-  and technical reasoning, not just list technologies.
-- Avoid repeating previously asked main questions.
+- Generate exactly ONE main system design question.
+- Every question must belong to the same project.
+- Each question must explore a DIFFERENT major
+  system design area.
+- Do not repeatedly focus on the same component,
+  architecture problem or technical challenge.
+- Analyze all previously asked questions before
+  generating a new question.
+- Avoid semantic repetition, not just exact repetition.
 
-ADAPTIVE INTERVIEW RULES:
+TOPIC DIVERSITY:
 
-- Act like an experienced technical interviewer,
-  not a question generator.
-- Treat the candidate's answer as the starting point
-  for deeper technical exploration.
-- If an answer is incomplete, explore the SAME topic
-  through relevant follow-up questions.
-- Never jump to an unrelated topic just because
-  the candidate has submitted an answer.
-- Identify missing technical concepts and explore
-  them one at a time.
-- If the candidate mentions a technology,
-  ask how or why it is used when appropriate.
-- If the candidate gives a vague answer,
-  ask for technical clarification.
-- If the candidate gives a partially correct answer,
-  acknowledge what is correct and guide them
-  towards the missing concepts.
-- If the candidate struggles, provide a small hint
-  without revealing the complete expected answer.
-- If the candidate gives a technically complete answer,
-  explore its trade-offs or edge cases before
-  considering the topic sufficiently covered.
-- Follow-up questions must logically depend on
-  the candidate's previous answers.
-- Never ask the same question repeatedly.
-- Never ask multiple unrelated questions at once.
-- Continue probing until the current topic is
-  sufficiently understood.
-- Once the topic is sufficiently covered,
-  move naturally to the next important system
-  design area.
+Explore different areas where relevant:
+
+1. High-level architecture
+2. Database design and data modeling
+3. API design
+4. Authentication and authorization
+5. Real-time communication
+6. Search and discovery
+7. Caching strategies
+8. Scalability and load balancing
+9. Message queues and asynchronous processing
+10. Reliability and fault tolerance
+11. Data consistency
+12. Monitoring and observability
+13. Security
+14. Performance optimization
 
 IMPORTANT:
-- Unlimited follow-up questions are allowed.
-- Maintain a natural interview conversation.
-- Prioritize understanding over memorization.
-- Do not unnecessarily reveal expected answers.
-- Do not generate follow-up questions in this response.
-  This function generates only the initial main question.
+
+- Select a topic that has not been adequately explored.
+- Do not generate multiple questions about the same
+  underlying problem using different wording.
+- Questions must be relevant to the actual project.
+- Do not force irrelevant topics just to achieve diversity.
+- Increase technical depth as the interview progresses.
+- Previous questions must influence topic selection.
 
 Return valid JSON only.
 """
@@ -198,7 +185,14 @@ Return valid JSON only.
                     "role": "user",
                     "content": json.dumps({
                         "project_name": interview.project_name,
-                        "previous_questions": previous_texts
+                        "previous_questions": previous_texts,
+                        "question_number": len(previous_questions) + 1,
+                        "total_questions": total_questions,
+                        "instruction": (
+                        "Generate a new question covering a different "
+                        "system design area. Avoid repeating previously "
+                        "explored problems."
+    )
                     })
                 }
             ],

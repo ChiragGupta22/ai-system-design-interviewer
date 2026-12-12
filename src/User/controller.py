@@ -4,7 +4,7 @@ from src.User.model import TaskModel
 from fastapi import HTTPException ,status,Request,Response
 from pwdlib import PasswordHash
 from src.User.settings import settings
-from datetime import datetime,timedelta
+from datetime import datetime, timedelta, timezone
 import jwt
 
 
@@ -53,12 +53,20 @@ def register(body: UserSchema, db: Session):
 
 
 
+
 def login_user(body: LoginSchema, db: Session):
+
     user = db.query(TaskModel).filter(
         TaskModel.email == body.email
     ).first()
 
-    if not user or not verify_password(
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password"
+        )
+
+    if not verify_password(
         body.password, user.hashed_password
     ):
         raise HTTPException(
@@ -66,7 +74,7 @@ def login_user(body: LoginSchema, db: Session):
             detail="Invalid email or password"
         )
 
-    exp_time = datetime.now() + timedelta(
+    exp_time = datetime.now(timezone.utc) + timedelta(
         minutes=settings.EXP_TIME
     )
 
