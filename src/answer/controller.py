@@ -1,5 +1,7 @@
 
 import json
+import logging
+
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
@@ -9,9 +11,13 @@ from src.interview.models import Interview
 from src.User.settings import groq_client, GROQ_MODEL
 
 
+logger = logging.getLogger(__name__)
+
+
 def create_answer(body, db: Session, user):
+
     try:
-        # Check whether the question exists
+        # 1. Check whether question exists
         question = (
             db.query(Question)
             .filter(Question.id == body.question_id)
@@ -24,7 +30,7 @@ def create_answer(body, db: Session, user):
                 detail="Question not found"
             )
 
-        # Verify interview ownership
+        # 2. Verify interview ownership
         interview = (
             db.query(Interview)
             .filter(
@@ -40,7 +46,7 @@ def create_answer(body, db: Session, user):
                 detail="You cannot answer this question"
             )
 
-        # Prevent duplicate answers
+        # 3. Prevent duplicate answers
         existing_answer = (
             db.query(Answer)
             .filter(
@@ -56,7 +62,7 @@ def create_answer(body, db: Session, user):
                 detail="You have already answered this question"
             )
 
-        # Get expected answer (backend only)
+        # 4. Get expected answer
         expected_answer = question.expected_answer
 
         if not expected_answer or not expected_answer.strip():
@@ -65,27 +71,29 @@ def create_answer(body, db: Session, user):
                 detail="Expected answer is not available"
             )
 
-        candidate_answer = body.answer_text.strip()
+        candidate_answer = (body.answer_text or "").strip()
 
-        if not candidate_answer:
+        if len(candidate_answer) < 15:
             raise HTTPException(
                 status_code=422,
-                detail="Candidate answer cannot be empty"
+                detail="Answer must contain at least 15 characters"
             )
 
-        # Evaluate using Groq
-        evaluation_response = groq_client.chat.completions.create(
-            model=GROQ_MODEL,
-            messages=[
-                {
-                    "role": "system",
-                    "content": """
+        # 5. Evaluate using Groq
+        try:
+            evaluation_response = groq_client.chat.completions.create(
+                model=GROQ_MODEL,
+                messages=[
+                    {
+                        "role": "system",
+                        "content": """
 You are an expert system design interviewer.
 
 Evaluate the candidate's answer based on technical
 correctness and understanding, NOT exact wording.
 
 Consider:
+
 1. Technical correctness
 2. Understanding of system design concepts
 3. Architecture and component choices
@@ -94,15 +102,18 @@ Consider:
 6. Trade-offs and reasoning
 
 Important rules:
+
 - Accept correct explanations written in different words.
 - Give partial marks for partially correct answers.
 - Do not give marks just because keywords are present.
 - Do not assume concepts the candidate did not explain.
-- Give low marks for irrelevant or incorrect answers.
+- Give very low marks for irrelevant or incorrect answers.
+- Give 0 marks for completely irrelevant answers.
 - Compare the candidate's understanding with the reference answer.
 - Do not reveal or reproduce the reference answer.
+- Evaluate only what the candidate actually explained.
 
-Return valid JSON only, using this structure:
+Return valid JSON only:
 
 {
     "marks": 0,
@@ -113,31 +124,69 @@ Return valid JSON only, using this structure:
 
 Marks must be between 0 and 10.
 """
-                },
-                {
-                    "role": "user",
-                    "content": json.dumps({
-                        "question": question.question,
-                        "expected_answer": expected_answer,
-                        "candidate_answer": candidate_answer
-                    })
-                }
-            ],
-            temperature=0.2,
-            response_format={"type": "json_object"}
-        )
+                    },
+                    {
+                        "role": "user",
+                        "content": json.dumps({
+                            "question": question.question_text,
+                            "expected_answer": expected_answer,
+                            "candidate_answer": candidate_answer
+                        })
+                    }
+                ],
+                temperature=0.2,
+                response_format={"type": "json_object"}
+            )
 
-        # Parse Groq response
-        result = json.loads(
-            evaluation_response.choices[0].message.content
-        )
+        except Exception as e:
+            logger.exception("GROQ API ERROR")
 
-        marks = float(result["marks"])
+            raise HTTPException(
+                status_code=502,
+                detail="AI evaluation service is temporarily unavailable"
+            )
+
+        # 6. Parse Groq response
+        content = evaluation_response.choices[0].message.content
+
+        if not content:
+            raise HTTPException(
+                status_code=502,
+                detail="AI returned an empty evaluation"
+            )
+
+        try:
+            result = json.loads(content)
+
+        except json.JSONDecodeError:
+            raise HTTPException(
+                status_code=502,
+                detail="AI returned an invalid evaluation format"
+            )
+
+        if not isinstance(result, dict) or "marks" not in result:
+            raise HTTPException(
+                status_code=502,
+                detail="AI evaluation is missing marks"
+            )
+
+        # 7. Validate marks
+        try:
+            marks = float(result["marks"])
+
+        except (ValueError, TypeError):
+            raise HTTPException(
+                status_code=502,
+                detail="AI returned invalid marks"
+            )
 
         if not 0 <= marks <= 10:
-            raise ValueError("Invalid marks returned by evaluator")
+            raise HTTPException(
+                status_code=502,
+                detail="AI returned marks outside the valid range"
+            )
 
-        # Save candidate answer
+        # 8. Save candidate answer
         answer = Answer(
             question_id=question.id,
             user_id=user.id,
@@ -149,6 +198,7 @@ Marks must be between 0 and 10.
         db.commit()
         db.refresh(answer)
 
+        # 9. Return response
         return {
             "message": "Answer saved and evaluated successfully",
             "answer": {
@@ -168,9 +218,9 @@ Marks must be between 0 and 10.
 
     except Exception as e:
         db.rollback()
-        print("ANSWER ERROR:", repr(e))
+        logger.exception("ANSWER ERROR")
 
         raise HTTPException(
             status_code=500,
-            detail="Answer evaluation failed"
+            detail=str(e)
         )
